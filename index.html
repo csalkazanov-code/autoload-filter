@@ -76,9 +76,40 @@
   .tag button { border: 0; background: rgba(255,255,255,.25); color: inherit; width: 22px; height: 22px;
                 border-radius: 50%; font-size: 13px; cursor: pointer; padding: 0; }
   .or { text-align: center; color: var(--hint); font-size: 12px; margin: 4px 0 10px; }
+  #list { display: none; padding: 0 12px 100px; }
+  .listmode #list { display: block; }
+  .listmode main, .listmode #save, .listmode header { display: none; }
+  .lhead { padding: 18px 4px 6px; display: flex; align-items: center; gap: 10px; }
+  .lhead h1 { font-size: 20px; margin: 0; }
+  .lhead small { color: var(--hint); display: block; font-size: 12px; }
+  .fcard { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 16px;
+           padding: 14px 12px 14px 16px; margin: 10px 0; cursor: pointer; }
+  .fcard.off { opacity: .55; }
+  .fcard .t { flex: 1; min-width: 0; }
+  .fcard b { font-size: 17px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fcard small { color: var(--hint); font-size: 13px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fcard .bd { font-size: 11px; font-weight: 700; color: var(--accent); margin-top: 3px; display: block; }
+  .sw { position: relative; width: 50px; height: 30px; flex: none; }
+  .sw input { opacity: 0; width: 0; height: 0; }
+  .sw span { position: absolute; inset: 0; border-radius: 30px; background: color-mix(in srgb, var(--text) 22%, transparent); transition: .2s; }
+  .sw span::before { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .sw input:checked + span { background: #34c759; }
+  .sw input:checked + span::before { transform: translateX(20px); }
+  .del { border: 0; background: none; font-size: 20px; padding: 6px; cursor: pointer; color: var(--hint); flex: none; }
+  .empty { text-align: center; color: var(--hint); padding: 40px 10px; }
+  #create { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; padding: 15px 34px; border: 0;
+            border-radius: 14px; background: var(--accent); color: var(--accent-text); font-size: 17px; font-weight: 700;
+            box-shadow: 0 6px 20px rgba(0,0,0,.2); cursor: pointer; }
+  #create:disabled { opacity: .5; }
 </style>
 </head>
 <body>
+<div id="list">
+  <div class="lhead"><div class="logo" style="width:34px;height:34px;border-radius:9px;background:var(--accent);color:var(--accent-text);display:grid;place-items:center;font-weight:800">AL</div>
+    <div><h1>Мои фильтры</h1><small id="lcount">Загрузка…</small></div></div>
+  <div id="cards"></div>
+  <button id="create">＋ Создать фильтр</button>
+</div>
 <header>
   <div class="logo">AL</div>
   <div><h1 id="title">Новый фильтр</h1><small>Грузы придут в Telegram, как только появятся</small></div>
@@ -191,6 +222,61 @@ try {
 } catch (e) { console.warn("bad hash", e); }
 
 const $ = (id) => document.getElementById(id);
+const API = "https://2-28-74-87.sslip.io/api/webapp";
+const P = new URLSearchParams(location.search);
+const LIST_MODE = !P.has("f") && !P.has("new");
+const FROM_LIST = P.has("back");
+// переход внутри окна: сохраняем данные запуска Telegram (они в #)
+function go(params) {
+  const q = new URLSearchParams({ v: P.get("v") || "1", ...params });
+  location.href = location.pathname + "?" + q.toString() + location.hash;
+}
+function b64(obj) { return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+async function call(body) {
+  if (!inTelegram) return demo(body);
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" },
+                               body: JSON.stringify({ init_data: tg.initData, ...body }) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+let DEMO = [{ id: 1, name: "IL-TX", summary: "IL → TX", boards: ["cd", "sd"], paused: false, origin: ["IL"], destination: ["TX"] },
+            { id: 2, name: "FL-GA", summary: "FL → GA", boards: ["cd"], paused: true, origin: ["FL"], destination: ["GA"] }];
+function demo(b) {
+  if (b.action === "toggle") DEMO.find(x => x.id === b.id).paused = !b.on;
+  if (b.action === "delete") DEMO = DEMO.filter(x => x.id !== b.id);
+  return { ok: true, limit: 5, filters: DEMO };
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function renderList(r) {
+  const fl = r.filters || [];
+  $("lcount").textContent = `${fl.length} из ${r.limit} · нажмите на фильтр, чтобы изменить`;
+  $("create").disabled = fl.length >= r.limit;
+  $("cards").innerHTML = fl.length ? "" : '<div class="empty">Фильтров пока нет.<br>Нажмите «Создать фильтр».</div>';
+  for (const x of fl) {
+    const el = document.createElement("div");
+    el.className = "fcard" + (x.paused ? " off" : "");
+    const bd = (x.boards || ["cd"]).map(b => b === "sd" ? "Super Dispatch" : "Central Dispatch").join(" + ");
+    el.innerHTML = `<div class="t"><b>${esc(x.name || "Без названия")}</b><small>${esc(x.summary)}</small><span class="bd">${bd}${x.paused ? " · на паузе" : ""}</span></div>
+      <label class="sw"><input type="checkbox" ${x.paused ? "" : "checked"}><span></span></label>
+      <button class="del" title="Удалить">🗑</button>`;
+    el.onclick = (e) => { if (e.target.closest(".sw,.del")) return; const { summary, paused, ...flt } = x; go({ f: b64(flt), back: 1 }); };
+    el.querySelector("input").onchange = async (e) => {
+      haptic(); try { renderList(await call({ action: "toggle", id: x.id, on: e.target.checked })); } catch { alert("Нет связи с сервером"); }
+    };
+    el.querySelector(".del").onclick = () => {
+      const run = async (ok) => { if (!ok) return; try { renderList(await call({ action: "delete", id: x.id })); } catch { alert("Нет связи с сервером"); } };
+      if (inTelegram && tg.showConfirm) tg.showConfirm(`Удалить фильтр «${x.name}»?`, run); else run(confirm(`Удалить фильтр «${x.name}»?`));
+    };
+    $("cards").appendChild(el);
+  }
+}
+if (LIST_MODE) {
+  document.body.classList.add("listmode");
+  $("create").onclick = () => go({ new: 1, back: 1 });
+  call({ action: "list" }).then(renderList).catch(() => { $("lcount").textContent = "Нет связи с сервером, попробуйте позже"; });
+} else if (FROM_LIST && inTelegram) {
+  tg.BackButton.show(); tg.BackButton.onClick(() => go({}));
+}
 if (f.id) $("title").textContent = "Фильтр #" + f.id;
 $("name").value = f.name || "";
 $("minPrice").value = f.min_price || "";
@@ -363,16 +449,18 @@ function collect() {
 function save() {
   if (!collect()) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   const data = JSON.stringify({ v: 1, ...f, max_vehicles: f.max_vehicles ? +f.max_vehicles : null, trailer: f.trailer || null });
-  if (!inTelegram) { console.log("sendData", data); alert("Сохранено (тест вне Telegram):\n" + data); return; }
+  if (!inTelegram) { console.log("sendData", data); alert("Сохранено (тест вне Telegram):\n" + data); if (FROM_LIST) go({}); return; }
   // Сохраняем напрямую на сервер: так работает и из кнопки под сообщением.
   tg.MainButton.showProgress();
   fetch("https://2-28-74-87.sslip.io/api/webapp", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ init_data: tg.initData, filter: JSON.parse(data) }) })
-    .then((r) => { if (!r.ok) throw new Error(r.status); tg.close(); })
+        body: JSON.stringify({ init_data: tg.initData, action: "save", filter: JSON.parse(data) }) })
+    .then(async (r) => { if (!r.ok) throw new Error(r.status); const j = await r.json();
+                         if (j.ok === false) { tg.MainButton.hideProgress(); alert(j.error); return; }
+                         if (FROM_LIST) go({}); else tg.close(); })
     .catch(() => { try { tg.sendData(data); } catch (e) { tg.MainButton.hideProgress(); alert("Не удалось сохранить, попробуйте ещё раз."); } });
 }
 $("save").onclick = save;
-if (inTelegram) { tg.MainButton.setText("Сохранить фильтр"); tg.MainButton.show(); tg.MainButton.onClick(save); }
+if (inTelegram && !LIST_MODE) { tg.MainButton.setText("Сохранить фильтр"); tg.MainButton.show(); tg.MainButton.onClick(save); }
 </script>
 </body>
 </html>
