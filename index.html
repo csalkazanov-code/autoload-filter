@@ -53,6 +53,24 @@
           font-size: 16px; font-weight: 700; cursor: pointer; }
   .tg #save { display: none; }
   .err { color: #e5484d; font-size: 13px; margin-top: 6px; display: none; }
+  .city { position: relative; margin-bottom: 12px; }
+  .city-row { display: flex; gap: 8px; }
+  .city-row input { flex: 1; }
+  .city-row select { width: 92px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line);
+                     background: var(--bg); color: var(--text); font-size: 15px; }
+  .sugg { position: absolute; left: 0; right: 100px; top: 46px; z-index: 5; background: var(--bg);
+          border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: none;
+          box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+  .sugg div { padding: 11px 12px; cursor: pointer; }
+  .sugg div + div { border-top: 1px solid var(--line); }
+  .sugg div:active, .sugg div.hl { background: var(--card); }
+  .sugg .muted { color: var(--hint); cursor: default; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px 6px 11px; border-radius: 20px;
+         background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: 14px; }
+  .tag button { border: 0; background: rgba(255,255,255,.25); color: inherit; width: 22px; height: 22px;
+                border-radius: 50%; font-size: 13px; cursor: pointer; padding: 0; }
+  .or { text-align: center; color: var(--hint); font-size: 12px; margin: 4px 0 10px; }
 </style>
 </head>
 <body>
@@ -78,12 +96,36 @@
 
   <section>
     <h2>Откуда (Origin) <button data-clear="origin">Сбросить</button></h2>
+    <div class="city">
+      <div class="city-row">
+        <input type="text" id="originCity" placeholder="Город, например Dallas" autocomplete="off">
+        <select id="originRadius" aria-label="Радиус">
+          <option value="25">25 mi</option><option value="50" selected>50 mi</option>
+          <option value="75">75 mi</option><option value="100">100 mi</option><option value="300">300 mi</option>
+        </select>
+      </div>
+      <div class="sugg" id="originSugg"></div>
+      <div class="tags" id="originTags"></div>
+    </div>
+    <p class="or">и/или целые штаты</p>
     <p class="picked" id="originPicked"></p>
     <div class="chips" id="origin"></div>
   </section>
 
   <section>
     <h2>Куда (Destination) <button data-clear="destination">Сбросить</button></h2>
+    <div class="city">
+      <div class="city-row">
+        <input type="text" id="destinationCity" placeholder="Город, например Dallas" autocomplete="off">
+        <select id="destinationRadius" aria-label="Радиус">
+          <option value="25">25 mi</option><option value="50" selected>50 mi</option>
+          <option value="75">75 mi</option><option value="100">100 mi</option><option value="300">300 mi</option>
+        </select>
+      </div>
+      <div class="sugg" id="destinationSugg"></div>
+      <div class="tags" id="destinationTags"></div>
+    </div>
+    <p class="or">и/или целые штаты</p>
     <p class="picked" id="destinationPicked"></p>
     <div class="chips" id="destination"></div>
   </section>
@@ -119,7 +161,7 @@ const inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
 if (inTelegram) { document.body.classList.add("tg"); tg.ready(); tg.expand(); }
 
 // фильтр для редактирования приходит в адресе: #<base64 JSON>
-let f = { id: null, name: "", boards: ["cd"], origin: [], destination: [], min_price: null, min_ppm: null, trailer: "", max_vehicles: "" };
+let f = { id: null, name: "", boards: ["cd"], origin: [], destination: [], origin_cities: [], destination_cities: [], min_price: null, min_ppm: null, trailer: "", max_vehicles: "" };
 try {
   const h = location.hash.slice(1);
   if (h) f = Object.assign(f, JSON.parse(decodeURIComponent(escape(atob(h.replace(/-/g, "+").replace(/_/g, "/"))))));
@@ -156,10 +198,90 @@ function renderChips(key) {
   updatePicked(key);
 }
 function updatePicked(key) {
-  $(key + "Picked").textContent = f[key].length ? "Выбрано: " + f[key].join(", ") : "Не выбрано — любой штат";
+  $(key + "Picked").textContent = f[key].length ? "Штаты: " + f[key].join(", ") : "Штаты не выбраны";
 }
 renderChips("origin"); renderChips("destination");
-document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => { f[b.dataset.clear] = []; renderChips(b.dataset.clear); });
+document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => {
+  const k = b.dataset.clear; f[k] = []; f[k + "_cities"] = []; renderChips(k); renderTags(k);
+});
+
+// ---------- города: подсказки из OpenStreetMap (Photon), только США ----------
+const STATE_CODES = {"Alabama":"AL","Alaska":"AK","Arizona":"AZ","Arkansas":"AR","California":"CA","Colorado":"CO","Connecticut":"CT","Delaware":"DE","District of Columbia":"DC","Florida":"FL","Georgia":"GA","Hawaii":"HI","Idaho":"ID","Illinois":"IL","Indiana":"IN","Iowa":"IA","Kansas":"KS","Kentucky":"KY","Louisiana":"LA","Maine":"ME","Maryland":"MD","Massachusetts":"MA","Michigan":"MI","Minnesota":"MN","Mississippi":"MS","Missouri":"MO","Montana":"MT","Nebraska":"NE","Nevada":"NV","New Hampshire":"NH","New Jersey":"NJ","New Mexico":"NM","New York":"NY","North Carolina":"NC","North Dakota":"ND","Ohio":"OH","Oklahoma":"OK","Oregon":"OR","Pennsylvania":"PA","Rhode Island":"RI","South Carolina":"SC","South Dakota":"SD","Tennessee":"TN","Texas":"TX","Utah":"UT","Vermont":"VT","Virginia":"VA","Washington":"WA","West Virginia":"WV","Wisconsin":"WI","Wyoming":"WY"};
+
+function renderTags(key) {
+  const box = $(key + "Tags");
+  box.innerHTML = "";
+  f[key + "_cities"].forEach((c, i) => {
+    const t = document.createElement("span");
+    t.className = "tag";
+    t.textContent = `${c.city}, ${c.state} · ${c.radius} mi`;
+    const x = document.createElement("button");
+    x.textContent = "✕"; x.setAttribute("aria-label", "Убрать");
+    x.onclick = () => { f[key + "_cities"].splice(i, 1); renderTags(key); haptic(); };
+    t.appendChild(x); box.appendChild(t);
+  });
+}
+
+function addCity(key, city, state) {
+  const radius = +$(key + "Radius").value;
+  const list = f[key + "_cities"];
+  const same = list.find(c => c.city.toLowerCase() === city.toLowerCase() && c.state === state);
+  if (same) same.radius = radius; else if (list.length < 10) list.push({ city, state, radius });
+  $(key + "City").value = ""; hideSugg(key); renderTags(key); haptic();
+}
+function hideSugg(key) { $(key + "Sugg").style.display = "none"; }
+
+function setupCity(key) {
+  const input = $(key + "City"), box = $(key + "Sugg");
+  let timer = null, seq = 0, items = [];
+  function show(list, note) {
+    items = list;
+    box.innerHTML = "";
+    list.forEach(it => {
+      const d = document.createElement("div");
+      d.textContent = `${it.city}, ${it.state}`;
+      d.onmousedown = d.ontouchstart = (e) => { e.preventDefault(); addCity(key, it.city, it.state); };
+      box.appendChild(d);
+    });
+    if (note) { const d = document.createElement("div"); d.className = "muted"; d.textContent = note; box.appendChild(d); }
+    box.style.display = (list.length || note) ? "block" : "none";
+  }
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    // можно ввести вручную: "Dallas, TX"
+    const m = q.match(/^(.+?),\s*([A-Za-z]{2})$/);
+    if (m && STATES.includes(m[2].toUpperCase())) { show([{ city: m[1].trim(), state: m[2].toUpperCase() }]); return; }
+    if (q.length < 2) { show([]); return; }
+    const my = ++seq;
+    timer = setTimeout(async () => {
+      try {
+        const url = "https://photon.komoot.io/api/?limit=12&layer=city&osm_tag=place&bbox=-170,18,-65,72&q=" + encodeURIComponent(q);
+        const r = await fetch(url);
+        const j = await r.json();
+        if (my !== seq) return;
+        const seen = new Set(), out = [];
+        for (const ft of j.features || []) {
+          const p = ft.properties || {};
+          const st = STATE_CODES[p.state];
+          if (p.countrycode !== "US" || !st || !p.name) continue;
+          const k = p.name + "|" + st;
+          if (!seen.has(k)) { seen.add(k); out.push({ city: p.name, state: st }); }
+          if (out.length >= 6) break;
+        }
+        show(out, out.length ? "" : "Не нашёл. Введите так: Dallas, TX");
+      } catch (e) {
+        if (my === seq) show([], "Нет связи. Введите так: Dallas, TX");
+      }
+    }, 250);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); if (items[0]) addCity(key, items[0].city, items[0].state); }
+  });
+  input.addEventListener("blur", () => setTimeout(() => hideSugg(key), 150));
+  renderTags(key);
+}
+setupCity("origin"); setupCity("destination");
 
 function seg(id, key) {
   const btns = $(id).querySelectorAll("button");
