@@ -363,7 +363,13 @@ function collect() {
 function save() {
   if (!collect()) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   const data = JSON.stringify({ v: 1, ...f, max_vehicles: f.max_vehicles ? +f.max_vehicles : null, trailer: f.trailer || null });
-  if (inTelegram) tg.sendData(data); else { console.log("sendData", data); alert("Сохранено (тест вне Telegram):\n" + data); }
+  if (!inTelegram) { console.log("sendData", data); alert("Сохранено (тест вне Telegram):\n" + data); return; }
+  // Сохраняем напрямую на сервер: так работает и из кнопки под сообщением.
+  tg.MainButton.showProgress();
+  fetch("https://2-28-74-87.sslip.io/api/webapp", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ init_data: tg.initData, filter: JSON.parse(data) }) })
+    .then((r) => { if (!r.ok) throw new Error(r.status); tg.close(); })
+    .catch(() => { try { tg.sendData(data); } catch (e) { tg.MainButton.hideProgress(); alert("Не удалось сохранить, попробуйте ещё раз."); } });
 }
 $("save").onclick = save;
 if (inTelegram) { tg.MainButton.setText("Сохранить фильтр"); tg.MainButton.show(); tg.MainButton.onClick(save); }
