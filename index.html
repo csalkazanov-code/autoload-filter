@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>AUTOLOAD — фильтр</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #15171a);
+    --hint: var(--tg-theme-hint-color, #8a8f98);
+    --card: var(--tg-theme-secondary-bg-color, #f2f3f5);
+    --accent: var(--tg-theme-button-color, #2f6fed);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --line: color-mix(in srgb, var(--text) 14%, transparent);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 18px 16px 10px; display: flex; align-items: center; gap: 10px; }
+  header .logo { width: 34px; height: 34px; border-radius: 9px; background: var(--accent);
+                 color: var(--accent-text); display: grid; place-items: center; font-weight: 800; }
+  header h1 { font-size: 18px; margin: 0; }
+  header small { color: var(--hint); display: block; font-size: 12px; }
+  main { padding: 0 12px 110px; }
+  section { background: var(--card); border-radius: 14px; padding: 14px; margin: 10px 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--hint);
+       margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  h2 button { font: inherit; text-transform: none; letter-spacing: 0; background: none; border: 0;
+              color: var(--accent); padding: 0; cursor: pointer; }
+  input[type=text], input[type=number] { width: 100%; padding: 11px 12px; border-radius: 10px;
+         border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
+  .boards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .board { padding: 12px 8px; border-radius: 12px; border: 2px solid var(--line); background: var(--bg);
+           color: var(--text); font-weight: 600; font-size: 15px; cursor: pointer; }
+  .board.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .board:disabled { opacity: .45; cursor: default; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .chip { min-width: 44px; padding: 7px 0; border-radius: 9px; border: 1.5px solid var(--line);
+          background: var(--bg); color: var(--text); font-weight: 700; font-size: 14px; cursor: pointer; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .picked { color: var(--hint); font-size: 13px; margin: 0 0 10px; min-height: 18px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  label.f { display: block; font-size: 13px; color: var(--hint); margin-bottom: 5px; }
+  .seg { display: flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; padding: 10px 4px; border: 0; background: var(--bg); color: var(--text);
+                font-weight: 600; font-size: 14px; cursor: pointer; }
+  .seg button + button { border-left: 1.5px solid var(--line); }
+  .seg button.on { background: var(--accent); color: var(--accent-text); }
+  #save { position: fixed; left: 12px; right: 12px; bottom: 14px; padding: 15px; border: 0;
+          border-radius: 12px; background: var(--accent); color: var(--accent-text);
+          font-size: 16px; font-weight: 700; cursor: pointer; }
+  .tg #save { display: none; }
+  .err { color: #e5484d; font-size: 13px; margin-top: 6px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">AL</div>
+  <div><h1 id="title">Новый фильтр</h1><small>Грузы придут в Telegram, как только появятся</small></div>
+</header>
+<main>
+  <section>
+    <h2>Название фильтра</h2>
+    <input id="name" type="text" maxlength="40" placeholder="Например: Техас → Флорида">
+    <div class="err" id="nameErr">Введите название</div>
+  </section>
+
+  <section>
+    <h2>Площадки</h2>
+    <div class="boards">
+      <button class="board" data-board="cd">Central Dispatch</button>
+      <button class="board" data-board="sd" disabled title="Скоро">Super Dispatch<br><small>скоро</small></button>
+    </div>
+    <div class="err" id="boardErr">Выберите хотя бы одну площадку</div>
+  </section>
+
+  <section>
+    <h2>Откуда (Origin) <button data-clear="origin">Сбросить</button></h2>
+    <p class="picked" id="originPicked"></p>
+    <div class="chips" id="origin"></div>
+  </section>
+
+  <section>
+    <h2>Куда (Destination) <button data-clear="destination">Сбросить</button></h2>
+    <p class="picked" id="destinationPicked"></p>
+    <div class="chips" id="destination"></div>
+  </section>
+
+  <section>
+    <h2>Цена</h2>
+    <div class="row">
+      <div><label class="f" for="minPrice">Мин. за груз, $</label><input id="minPrice" type="number" inputmode="numeric" min="0" placeholder="любая"></div>
+      <div><label class="f" for="minPpm">Мин. за милю, $</label><input id="minPpm" type="number" inputmode="decimal" min="0" step="0.05" placeholder="любая"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Трейлер</h2>
+    <div class="seg" id="trailer">
+      <button data-v="">Любой</button><button data-v="OPEN">Open</button><button data-v="ENCLOSED">Enclosed</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Машин в грузе</h2>
+    <div class="seg" id="maxVehicles">
+      <button data-v="">Любое</button><button data-v="1">1</button><button data-v="3">до 3</button><button data-v="6">до 6</button>
+    </div>
+  </section>
+</main>
+<button id="save">Сохранить фильтр</button>
+
+<script>
+const STATES = ["AL","AK","AZ","AR","CA","CO","CT","DE","DC","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"];
+const tg = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData !== undefined ? Telegram.WebApp : null;
+const inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
+if (inTelegram) { document.body.classList.add("tg"); tg.ready(); tg.expand(); }
+
+// фильтр для редактирования приходит в адресе: #<base64 JSON>
+let f = { id: null, name: "", boards: ["cd"], origin: [], destination: [], min_price: null, min_ppm: null, trailer: "", max_vehicles: "" };
+try {
+  const h = location.hash.slice(1);
+  if (h) f = Object.assign(f, JSON.parse(decodeURIComponent(escape(atob(h.replace(/-/g, "+").replace(/_/g, "/"))))));
+} catch (e) { console.warn("bad hash", e); }
+
+const $ = (id) => document.getElementById(id);
+if (f.id) $("title").textContent = "Фильтр #" + f.id;
+$("name").value = f.name || "";
+$("minPrice").value = f.min_price || "";
+$("minPpm").value = f.min_ppm || "";
+
+document.querySelectorAll(".board").forEach(b => {
+  b.classList.toggle("on", f.boards.includes(b.dataset.board));
+  b.onclick = () => {
+    const k = b.dataset.board;
+    f.boards = f.boards.includes(k) ? f.boards.filter(x => x !== k) : [...f.boards, k];
+    b.classList.toggle("on"); haptic();
+  };
+});
+
+function renderChips(key) {
+  const box = $(key);
+  box.innerHTML = "";
+  STATES.forEach(s => {
+    const c = document.createElement("button");
+    c.className = "chip" + (f[key].includes(s) ? " on" : "");
+    c.textContent = s;
+    c.onclick = () => {
+      f[key] = f[key].includes(s) ? f[key].filter(x => x !== s) : [...f[key], s];
+      c.classList.toggle("on"); updatePicked(key); haptic();
+    };
+    box.appendChild(c);
+  });
+  updatePicked(key);
+}
+function updatePicked(key) {
+  $(key + "Picked").textContent = f[key].length ? "Выбрано: " + f[key].join(", ") : "Не выбрано — любой штат";
+}
+renderChips("origin"); renderChips("destination");
+document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => { f[b.dataset.clear] = []; renderChips(b.dataset.clear); });
+
+function seg(id, key) {
+  const btns = $(id).querySelectorAll("button");
+  btns.forEach(b => {
+    b.classList.toggle("on", String(f[key] ?? "") === b.dataset.v);
+    b.onclick = () => { f[key] = b.dataset.v; btns.forEach(x => x.classList.toggle("on", x === b)); haptic(); };
+  });
+}
+seg("trailer", "trailer"); seg("maxVehicles", "max_vehicles");
+
+function haptic() { if (inTelegram && tg.HapticFeedback) tg.HapticFeedback.selectionChanged(); }
+
+function collect() {
+  f.name = $("name").value.trim();
+  f.min_price = parseInt($("minPrice").value) || null;
+  f.min_ppm = parseFloat($("minPpm").value) || null;
+  $("nameErr").style.display = f.name ? "none" : "block";
+  $("boardErr").style.display = f.boards.length ? "none" : "block";
+  return f.name && f.boards.length;
+}
+function save() {
+  if (!collect()) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  const data = JSON.stringify({ v: 1, ...f, max_vehicles: f.max_vehicles ? +f.max_vehicles : null, trailer: f.trailer || null });
+  if (inTelegram) tg.sendData(data); else { console.log("sendData", data); alert("Сохранено (тест вне Telegram):\n" + data); }
+}
+$("save").onclick = save;
+if (inTelegram) { tg.MainButton.setText("Сохранить фильтр"); tg.MainButton.show(); tg.MainButton.onClick(save); }
+</script>
+</body>
+</html>
