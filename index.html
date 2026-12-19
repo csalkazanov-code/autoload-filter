@@ -76,6 +76,8 @@
   .tag button { border: 0; background: rgba(255,255,255,.25); color: inherit; width: 22px; height: 22px;
                 border-radius: 50%; font-size: 13px; cursor: pointer; padding: 0; }
   .or { text-align: center; color: var(--hint); font-size: 12px; margin: 4px 0 10px; }
+  #closeF { margin-left: auto; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--card);
+            color: var(--text); font-size: 17px; cursor: pointer; flex: none; }
   #list { display: none; padding: 0 12px 100px; }
   .listmode #list { display: block; }
   .listmode main, .listmode #save, .listmode header { display: none; }
@@ -274,8 +276,14 @@ if (LIST_MODE) {
   document.body.classList.add("listmode");
   $("create").onclick = () => go({ new: 1, back: 1 });
   call({ action: "list" }).then(renderList).catch(() => { $("lcount").textContent = "Нет связи с сервером, попробуйте позже"; });
-} else if (FROM_LIST && inTelegram) {
-  tg.BackButton.show(); tg.BackButton.onClick(() => go({}));
+}
+// стрелку «назад» Telegram не показываем: вверху остаётся ✕, которая закрывает окно
+if (inTelegram) tg.BackButton.hide();
+if (!LIST_MODE && FROM_LIST) {
+  const x = document.createElement("button");
+  x.id = "closeF"; x.textContent = "✕"; x.title = "Закрыть фильтр";
+  x.onclick = () => go({});
+  document.querySelector("header").appendChild(x);
 }
 if (f.id) $("title").textContent = "Фильтр #" + f.id;
 $("name").value = f.name || "";
