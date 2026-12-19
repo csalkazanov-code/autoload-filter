@@ -176,11 +176,18 @@ const tg = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData !== un
 const inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
 if (inTelegram) { document.body.classList.add("tg"); tg.ready(); tg.expand(); }
 
-// фильтр для редактирования приходит в адресе: #<base64 JSON>
+// фильтр для редактирования приходит в адресе: ?f=<base64 JSON>
 let f = { id: null, name: "", boards: ["cd"], origin: [], destination: [], origin_cities: [], destination_cities: [], min_price: null, min_ppm: null, trailer: "", max_vehicles: "", vehicle_types: [], ready_days: null };
 try {
-  const h = location.hash.slice(1);
-  if (h) f = Object.assign(f, JSON.parse(decodeURIComponent(escape(atob(h.replace(/-/g, "+").replace(/_/g, "/"))))));
+  // Telegram дописывает свои данные в #, поэтому фильтр передаётся в ?f=
+  let h = new URLSearchParams(location.search).get("f") || "";
+  if (!h) { const m = location.hash.slice(1).split("&")[0]; if (m && !m.includes("=")) h = m; }
+  if (h) {
+    h = h.replace(/-/g, "+").replace(/_/g, "/");
+    while (h.length % 4) h += "=";
+    const got = JSON.parse(decodeURIComponent(escape(atob(h))));
+    for (const k in got) if (got[k] !== null && got[k] !== undefined) f[k] = got[k];  // null не затирает пустые списки
+  }
 } catch (e) { console.warn("bad hash", e); }
 
 const $ = (id) => document.getElementById(id);
