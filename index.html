@@ -231,7 +231,7 @@ const FROM_LIST = P.has("back");
 // переход внутри окна: сохраняем данные запуска Telegram (они в #)
 function go(params) {
   const q = new URLSearchParams({ v: P.get("v") || "1", ...params });
-  location.href = location.pathname + "?" + q.toString() + location.hash;
+  location.replace(location.pathname + "?" + q.toString() + location.hash);  // без истории: Telegram не покажет «назад»
 }
 function b64(obj) { return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 async function call(body) {
