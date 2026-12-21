@@ -184,6 +184,13 @@
   </section>
 
   <section>
+    <h2>Состояние машины</h2>
+    <div class="seg" id="operable">
+      <button data-v="">All</button><button data-v="OP">Operable</button><button data-v="INOP">Inoperable</button>
+    </div>
+  </section>
+
+  <section>
     <h2>Машин в грузе</h2>
     <div class="seg" id="maxVehicles">
       <button data-v="">Любое</button><button data-v="1">1</button><button data-v="3">до 3</button><button data-v="6">до 6</button>
@@ -210,7 +217,7 @@ const inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
 if (inTelegram) { document.body.classList.add("tg"); tg.ready(); tg.expand(); }
 
 // фильтр для редактирования приходит в адресе: ?f=<base64 JSON>
-let f = { id: null, name: "", boards: ["cd"], origin: [], destination: [], origin_cities: [], destination_cities: [], min_price: null, min_ppm: null, trailer: "", max_vehicles: "", vehicle_types: [], ready_days: null };
+let f = { id: null, name: "", boards: ["cd"], origin: [], destination: [], origin_cities: [], destination_cities: [], min_price: null, min_ppm: null, trailer: "", operable: "", max_vehicles: "", vehicle_types: [], ready_days: null };
 try {
   // Telegram дописывает свои данные в #, поэтому фильтр передаётся в ?f=
   let h = new URLSearchParams(location.search).get("f") || "";
@@ -407,7 +414,7 @@ function seg(id, key) {
     b.onclick = () => { f[key] = b.dataset.v; btns.forEach(x => x.classList.toggle("on", x === b)); haptic(); };
   });
 }
-seg("trailer", "trailer"); seg("maxVehicles", "max_vehicles");
+seg("trailer", "trailer"); seg("operable", "operable"); seg("maxVehicles", "max_vehicles");
 
 // ---------- готовность и тип машины ----------
 const READY = [[null, "Все"], [0, "Сегодня"], [1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"], [7, "7"], [10, "10"]];
@@ -456,7 +463,7 @@ function collect() {
 }
 function save() {
   if (!collect()) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-  const data = JSON.stringify({ v: 1, ...f, max_vehicles: f.max_vehicles ? +f.max_vehicles : null, trailer: f.trailer || null });
+  const data = JSON.stringify({ v: 1, ...f, max_vehicles: f.max_vehicles ? +f.max_vehicles : null, trailer: f.trailer || null, operable: f.operable || null });
   if (!inTelegram) { console.log("sendData", data); alert("Сохранено (тест вне Telegram):\n" + data); if (FROM_LIST) go({}); return; }
   // Сохраняем напрямую на сервер: так работает и из кнопки под сообщением.
   tg.MainButton.showProgress();
